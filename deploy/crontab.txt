@@ -1,0 +1,8 @@
+# crontab -e  (user chạy app). Giờ bên dưới tính theo UTC (giờ mặc định của VPS Ubuntu).
+# Lưu ý: thay /var/www/drl nếu bạn đặt code ở thư mục khác.
+
+# 17:00 UTC = 00:00 giờ Việt Nam: dọn ảnh Cloudinary của sự kiện đã hết hạn lưu (thay cho Vercel Cron)
+0 17 * * * /var/www/drl/deploy/run-cron.sh >> /var/www/drl/logs/cron.log 2>&1
+
+# 19:30 UTC = 02:30 giờ Việt Nam: sao lưu PostgreSQL, giữ 14 bản gần nhất
+30 19 * * * /var/www/drl/deploy/backup-db.sh >> /var/www/drl/logs/backup.log 2>&1

@@ -1,0 +1,480 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net: Chặn toàn bộ truy cập mặc định
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Helpers (Đã tối ưu biểu thức)
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidStudentCode(code) {
+      return code is string && code.size() >= 2 && code.size() <= 32 && code.matches('^[A-Z0-9_\\-]+$');
+    }
+
+    function isActvnUser() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.auth.token.email.size() <= 150
+        && request.auth.token.email.matches('.*@actvn\\.edu\\.vn$');
+    }
+
+    function ownStudentCode() {
+      return request.auth.token.email.split('@')[0].upper();
+    }
+
+    // Chỉ gọi sau khi đã kiểm tra isActvnUser() ở đầu rule để tránh lặp regex
+    function isOwnCode(studentCode) {
+      return isValidStudentCode(studentCode) && studentCode == ownStudentCode();
+    }
+
+    function isAdminRole() {
+      let code = ownStudentCode();
+      return exists(/databases/$(database)/documents/users/$(code))
+        && get(/databases/$(database)/documents/users/$(code)).data.role == 'admin';
+    }
+
+    function isValidStringListMax2(arr, maxLen) {
+      return arr is list
+        && arr.size() <= 2
+        && (arr.size() < 1 || (arr[0] is string && arr[0].size() <= maxLen))
+        && (arr.size() < 2 || (arr[1] is string && arr[1].size() <= maxLen));
+    }
+
+    // 3. Validation Blueprints
+    function isValidSemester(d) {
+      return d.keys().hasAll(['name', 'isCurrent', 'createdAt'])
+        && d.keys().hasOnly(['name', 'isCurrent', 'createdAt'])
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 120
+        && d.isCurrent is bool
+        && d.createdAt is timestamp;
+    }
+
+    function isValidUser(d) {
+      return d.keys().hasAll(['uid', 'email', 'fullName', 'className', 'role', 'promotedBy', 'updatedAt'])
+        && d.keys().hasOnly(['uid', 'email', 'fullName', 'className', 'role', 'promotedBy', 'updatedAt'])
+        && (d.uid == null || (d.uid is string && d.uid.size() >= 1 && d.uid.size() <= 128))
+        && d.email is string && d.email.size() >= 13 && d.email.size() <= 150
+        && d.email.matches('.*@actvn\\.edu\\.vn$')
+        && d.fullName is string && d.fullName.size() >= 1 && d.fullName.size() <= 120
+        && d.className is string && d.className.size() >= 1 && d.className.size() <= 50
+        && d.role in ['student', 'admin']
+        && (d.promotedBy == null || (d.promotedBy is string && d.promotedBy.size() >= 1 && d.promotedBy.size() <= 64))
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidEvent(d) {
+      return d.keys().hasAll([
+          'title', 'semesterId', 'eventDate', 'points', 'description',
+          'status', 'isCheckInOpen', 'isCheckOutOpen',
+          'finalizedAt', 'imagesExpireAt', 'imagesPurgedAt', 'createdAt'
+        ])
+        && d.keys().hasOnly([
+          'title', 'semesterId', 'eventDate', 'points', 'description',
+          'status',
+          'isRegistrationOpen', 'registrationStartAt', 'registrationEndAt',
+          'isCheckInOpen', 'isCheckOutOpen',
+          'checkInStartAt', 'checkInEndAt', 'checkInDurationMinutes',
+          'checkOutStartAt', 'checkOutEndAt', 'checkOutDurationMinutes',
+          'finalizedAt', 'imagesExpireAt', 'imagesPurgedAt', 'createdAt',
+          'groupId', 'groupTitle', 'sessionLabel', 'sessionOrder'
+        ])
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 200
+        && isValidId(d.semesterId)
+        && d.eventDate is timestamp
+        && (d.points is int || d.points is float) && d.points >= 0 && d.points <= 1000
+        && d.description is string && d.description.size() <= 3000
+        && d.status in ['upcoming', 'ongoing', 'reviewing', 'finalized']
+        && d.get('isRegistrationOpen', false) is bool
+        && (d.get('registrationStartAt', null) == null || d.registrationStartAt is timestamp)
+        && (d.get('registrationEndAt', null) == null || d.registrationEndAt is timestamp)
+        && d.isCheckInOpen is bool
+        && d.isCheckOutOpen is bool
+        && (d.get('checkInStartAt', null) == null || d.checkInStartAt is timestamp)
+        && (d.get('checkInEndAt', null) == null || d.checkInEndAt is timestamp)
+        && (d.get('checkInDurationMinutes', null) == null || ((d.checkInDurationMinutes is int || d.checkInDurationMinutes is float) && d.checkInDurationMinutes >= 1 && d.checkInDurationMinutes <= 1440))
+        && (d.get('checkOutStartAt', null) == null || d.checkOutStartAt is timestamp)
+        && (d.get('checkOutEndAt', null) == null || d.checkOutEndAt is timestamp)
+        && (d.get('checkOutDurationMinutes', null) == null || ((d.checkOutDurationMinutes is int || d.checkOutDurationMinutes is float) && d.checkOutDurationMinutes >= 1 && d.checkOutDurationMinutes <= 1440))
+        && (d.finalizedAt == null || d.finalizedAt is timestamp)
+        && (d.imagesExpireAt == null || d.imagesExpireAt is timestamp)
+        && (d.imagesPurgedAt == null || d.imagesPurgedAt is timestamp)
+        && d.createdAt is timestamp
+        && (d.get('groupId', null) == null || isValidId(d.groupId))
+        && (d.get('groupTitle', null) == null || (d.groupTitle is string && d.groupTitle.size() >= 1 && d.groupTitle.size() <= 200))
+        && (d.get('sessionLabel', null) == null || (d.sessionLabel is string && d.sessionLabel.size() >= 1 && d.sessionLabel.size() <= 100))
+        && (d.get('sessionOrder', null) == null || (d.sessionOrder is int && d.sessionOrder >= 1 && d.sessionOrder <= 100));
+    }
+
+    function isValidParticipation(d) {
+      return d.keys().hasAll([
+          'eventId', 'semesterId', 'studentCode', 'fullName', 'className',
+          'note', 'source', 'status'
+        ])
+        && d.keys().hasOnly([
+          'eventId', 'semesterId', 'studentCode', 'fullName', 'className',
+          'note', 'source', 'status', 'registeredAt',
+          'checkInPhotoPath', 'checkInPhotoUrl', 'checkInPhotoPublicId', 'checkInAt', 'checkInStatus',
+          'checkOutPhotoPath', 'checkOutPhotoUrl', 'checkOutPhotoPublicId', 'checkOutAt', 'checkOutStatus',
+          'attendanceLevel', 'customMaxPoints', 'earnedPoints',
+          'reviewedBy', 'reviewedAt'
+        ])
+        && isValidId(d.eventId)
+        && isValidId(d.semesterId)
+        && isValidStudentCode(d.studentCode)
+        && d.fullName is string && d.fullName.size() >= 1 && d.fullName.size() <= 120
+        && d.className is string && d.className.size() >= 1 && d.className.size() <= 50
+        && d.note is string && d.note.size() <= 500
+        && d.source in ['excel_import', 'manual', 'web_checkin']
+        && d.status in ['registered', 'pending_review', 'approved', 'rejected']
+        && (d.get('registeredAt', null) == null || d.registeredAt is timestamp)
+        && (d.get('checkInPhotoPath', null) == null || (d.checkInPhotoPath is string && d.checkInPhotoPath.size() <= 500))
+        && (d.get('checkInPhotoUrl', null) == null || (d.checkInPhotoUrl is string && d.checkInPhotoUrl.size() <= 2000))
+        && (d.get('checkInPhotoPublicId', null) == null || (d.checkInPhotoPublicId is string && d.checkInPhotoPublicId.size() <= 500))
+        && (d.get('checkInAt', null) == null || d.checkInAt is timestamp)
+        && d.get('checkInStatus', null) in [null, 'none', 'pending_review', 'approved', 'rejected']
+        && (d.get('checkOutPhotoPath', null) == null || (d.checkOutPhotoPath is string && d.checkOutPhotoPath.size() <= 500))
+        && (d.get('checkOutPhotoUrl', null) == null || (d.checkOutPhotoUrl is string && d.checkOutPhotoUrl.size() <= 2000))
+        && (d.get('checkOutPhotoPublicId', null) == null || (d.checkOutPhotoPublicId is string && d.checkOutPhotoPublicId.size() <= 500))
+        && (d.get('checkOutAt', null) == null || d.checkOutAt is timestamp)
+        && d.get('checkOutStatus', null) in [null, 'none', 'pending_review', 'approved', 'rejected']
+        && d.get('attendanceLevel', null) in [null, 'none', 'half', 'full']
+        && (d.get('customMaxPoints', null) == null || ((d.customMaxPoints is int || d.customMaxPoints is float) && d.customMaxPoints >= 0 && d.customMaxPoints <= 1000))
+        && (d.get('earnedPoints', null) == null || ((d.earnedPoints is int || d.earnedPoints is float) && d.earnedPoints >= 0 && d.earnedPoints <= 1000))
+        && (d.get('reviewedBy', null) == null || (d.reviewedBy is string && d.reviewedBy.size() <= 64))
+        && (d.get('reviewedAt', null) == null || d.reviewedAt is timestamp);
+    }
+
+    function isValidAppeal(d) {
+      return d.keys().hasAll([
+          'eventId', 'semesterId', 'eventTitle', 'studentCode', 'fullName', 'className',
+          'attemptNumber', 'category', 'reason',
+          'evidencePhotoUrls', 'status',
+          'adminResponse', 'resolvedAttendanceLevel', 'resolvedEarnedPoints',
+          'reviewedBy', 'reviewedAt', 'createdAt'
+        ])
+        && d.keys().hasOnly([
+          'eventId', 'semesterId', 'eventTitle', 'studentCode', 'fullName', 'className',
+          'attemptNumber', 'category', 'reason',
+          'evidencePhotoUrls', 'evidencePhotoPublicIds', 'evidencePhotoPaths',
+          'status',
+          'adminResponse', 'resolvedAttendanceLevel', 'resolvedEarnedPoints',
+          'reviewedBy', 'reviewedAt', 'createdAt'
+        ])
+        && isValidId(d.eventId)
+        && isValidId(d.semesterId)
+        && d.eventTitle is string && d.eventTitle.size() >= 1 && d.eventTitle.size() <= 200
+        && isValidStudentCode(d.studentCode)
+        && d.fullName is string && d.fullName.size() >= 1 && d.fullName.size() <= 120
+        && d.className is string && d.className.size() >= 1 && d.className.size() <= 50
+        && d.attemptNumber in [1, 2]
+        && d.category in [
+          'missing_checkin_checkout',
+          'wrong_attendance_level',
+          'photo_rejected',
+          'wrong_points',
+          'other'
+        ]
+        && d.reason is string && d.reason.size() >= 1 && d.reason.size() <= 1000
+        && isValidStringListMax2(d.evidencePhotoUrls, 2000)
+        && isValidStringListMax2(d.get('evidencePhotoPublicIds', []), 500)
+        && isValidStringListMax2(d.get('evidencePhotoPaths', []), 500)
+        && d.status in ['pending', 'approved', 'rejected']
+        && (d.adminResponse == null || (d.adminResponse is string && d.adminResponse.size() <= 1000))
+        && d.resolvedAttendanceLevel in [null, 'none', 'half', 'full']
+        && (d.resolvedEarnedPoints == null || ((d.resolvedEarnedPoints is int || d.resolvedEarnedPoints is float) && d.resolvedEarnedPoints >= 0 && d.resolvedEarnedPoints <= 1000))
+        && (d.reviewedBy == null || (d.reviewedBy is string && d.reviewedBy.size() <= 64))
+        && (d.reviewedAt == null || d.reviewedAt is timestamp)
+        && d.createdAt is timestamp;
+    }
+
+    function isWithinAppealWindow(ev) {
+      return ev.status == 'finalized'
+        && ev.finalizedAt is timestamp
+        && request.time <= ev.finalizedAt + duration.value(2, 'd');
+    }
+
+    function isStudentCreateAppeal(appealId, d) {
+      let evPath = /databases/$(database)/documents/events/$(d.eventId);
+      let partPath = /databases/$(database)/documents/participations/$(d.eventId + '_' + d.studentCode);
+      let firstAttemptPath = /databases/$(database)/documents/appeals/$(d.eventId + '_' + d.studentCode + '_1');
+      return isOwnCode(d.studentCode)
+        && exists(evPath)
+        && exists(partPath)
+        && isWithinAppealWindow(get(evPath).data)
+        && d.semesterId == get(evPath).data.semesterId
+        && d.status == 'pending'
+        && d.adminResponse == null
+        && d.resolvedAttendanceLevel == null
+        && d.resolvedEarnedPoints == null
+        && d.reviewedBy == null
+        && d.reviewedAt == null
+        && d.createdAt == request.time
+        && (
+          (d.attemptNumber == 1 && appealId == (d.eventId + '_' + d.studentCode + '_1'))
+          || (
+            d.attemptNumber == 2
+            && appealId == (d.eventId + '_' + d.studentCode + '_2')
+            && exists(firstAttemptPath)
+            && get(firstAttemptPath).data.status == 'rejected'
+          )
+        );
+    }
+
+    function isStudentCreateParticipation(d) {
+      return isOwnCode(d.studentCode)
+        && d.source == 'web_checkin'
+        && d.status == 'registered'
+        && d.get('customMaxPoints', null) == null
+        && d.get('earnedPoints', null) in [null, 0]
+        && d.get('attendanceLevel', null) in [null, 'none']
+        && d.get('checkInStatus', null) in [null, 'none']
+        && d.get('checkOutStatus', null) in [null, 'none']
+        && d.get('checkInPhotoPath', null) == null
+        && d.get('checkInPhotoUrl', null) == null
+        && d.get('checkInPhotoPublicId', null) == null
+        && d.get('checkInAt', null) == null
+        && d.get('checkOutPhotoPath', null) == null
+        && d.get('checkOutPhotoUrl', null) == null
+        && d.get('checkOutPhotoPublicId', null) == null
+        && d.get('checkOutAt', null) == null
+        && d.get('reviewedBy', null) == null
+        && d.get('reviewedAt', null) == null;
+    }
+
+    function isGateOpenAtServerTime(isOpen, startAt, endAt) {
+      return isOpen == true
+        || (startAt is timestamp && request.time >= startAt && (endAt == null || request.time <= endAt));
+    }
+
+    function isStudentUpdateParticipation(d, ex) {
+      let ev = get(/databases/$(database)/documents/events/$(ex.eventId)).data;
+      let ciChanged = d.get('checkInPhotoUrl', null) != ex.get('checkInPhotoUrl', null)
+        || d.get('checkInAt', null) != ex.get('checkInAt', null)
+        || d.get('checkInStatus', null) != ex.get('checkInStatus', null);
+      let coChanged = d.get('checkOutPhotoUrl', null) != ex.get('checkOutPhotoUrl', null)
+        || d.get('checkOutAt', null) != ex.get('checkOutAt', null)
+        || d.get('checkOutStatus', null) != ex.get('checkOutStatus', null);
+      return isOwnCode(ex.studentCode)
+        && ev.status != 'finalized'
+        && (ciChanged || coChanged)
+        && (!ciChanged || (
+          isGateOpenAtServerTime(ev.isCheckInOpen, ev.get('checkInStartAt', null), ev.get('checkInEndAt', null))
+          && d.checkInAt == request.time
+        ))
+        && (!coChanged || (
+          isGateOpenAtServerTime(ev.isCheckOutOpen, ev.get('checkOutStartAt', null), ev.get('checkOutEndAt', null))
+          && d.checkOutAt == request.time
+        ))
+        && (d.status in ['registered', 'pending_review'] || d.status == ex.status)
+        && (d.get('checkInStatus', null) in [null, 'none', 'pending_review'] || d.get('checkInStatus', null) == ex.get('checkInStatus', null))
+        && (d.get('checkOutStatus', null) in [null, 'none', 'pending_review'] || d.get('checkOutStatus', null) == ex.get('checkOutStatus', null))
+        && d.diff(ex).affectedKeys().hasOnly([
+          'status', 'note', 'registeredAt',
+          'checkInPhotoPath', 'checkInPhotoUrl', 'checkInPhotoPublicId', 'checkInAt', 'checkInStatus',
+          'checkOutPhotoPath', 'checkOutPhotoUrl', 'checkOutPhotoPublicId', 'checkOutAt', 'checkOutStatus'
+        ]);
+    }
+
+    // 4. Collection Rules
+
+    // 4.1. semesters/{semesterId}
+    match /semesters/{semesterId} {
+      allow get: if isActvnUser() && isValidId(semesterId);
+      allow list: if isActvnUser();
+
+      allow create: if isActvnUser()
+        && isValidId(semesterId)
+        && isValidSemester(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && isAdminRole();
+
+      allow update: if isActvnUser()
+        && isValidId(semesterId)
+        && isValidSemester(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'isCurrent'])
+        && isAdminRole();
+
+      allow delete: if isActvnUser()
+        && isValidId(semesterId)
+        && isAdminRole();
+    }
+
+    // 4.2. users/{studentCode}
+    match /users/{studentCode} {
+      allow get: if isActvnUser()
+        && isValidStudentCode(studentCode)
+        && (isOwnCode(studentCode) || isAdminRole());
+
+      allow list: if isActvnUser()
+        && (isAdminRole() || resource.data.uid == request.auth.uid);
+
+      allow create: if isActvnUser()
+        && isValidStudentCode(studentCode)
+        && isValidUser(request.resource.data)
+        && request.resource.data.updatedAt == request.time
+        && (
+          (
+            isOwnCode(studentCode)
+            && request.resource.data.uid == request.auth.uid
+            && request.resource.data.email.lower() == request.auth.token.email.lower()
+            && request.resource.data.role == 'student'
+            && request.resource.data.promotedBy == null
+          )
+          || (
+            isAdminRole()
+            && request.resource.data.uid == null
+            && request.resource.data.role == 'student'
+            && request.resource.data.promotedBy == null
+          )
+        );
+
+      allow update: if isActvnUser()
+        && isValidStudentCode(studentCode)
+        && isValidUser(request.resource.data)
+        && request.resource.data.updatedAt == request.time
+        && (
+          (
+            isOwnCode(studentCode)
+            && resource.data.uid == null
+            && request.resource.data.uid == request.auth.uid
+            && request.resource.data.role == resource.data.role
+            && request.resource.data.promotedBy == resource.data.promotedBy
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uid', 'email', 'updatedAt'])
+          )
+          || (
+            isAdminRole()
+            && request.resource.data.uid == resource.data.uid
+            && request.resource.data.role == resource.data.role
+            && request.resource.data.promotedBy == resource.data.promotedBy
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['fullName', 'className', 'email', 'updatedAt'])
+          )
+          || (
+            isAdminRole()
+            && studentCode != ownStudentCode()
+            && request.resource.data.uid == resource.data.uid
+            && request.resource.data.email == resource.data.email
+            && request.resource.data.fullName == resource.data.fullName
+            && request.resource.data.className == resource.data.className
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'promotedBy', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // 4.3. events/{eventId}
+    match /events/{eventId} {
+      allow get: if isActvnUser() && isValidId(eventId);
+      allow list: if isActvnUser();
+
+      allow create: if isActvnUser()
+        && isValidId(eventId)
+        && isValidEvent(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && exists(/databases/$(database)/documents/semesters/$(request.resource.data.semesterId))
+        && isAdminRole();
+
+      allow update: if isActvnUser()
+        && isValidId(eventId)
+        && isValidEvent(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'title', 'semesterId', 'eventDate', 'points', 'description',
+          'status',
+          'isRegistrationOpen', 'registrationStartAt', 'registrationEndAt',
+          'isCheckInOpen', 'isCheckOutOpen',
+          'checkInStartAt', 'checkInEndAt', 'checkInDurationMinutes',
+          'checkOutStartAt', 'checkOutEndAt', 'checkOutDurationMinutes',
+          'finalizedAt', 'imagesExpireAt', 'imagesPurgedAt',
+          'groupId', 'groupTitle', 'sessionLabel', 'sessionOrder'
+        ])
+        && isAdminRole();
+
+      allow delete: if isActvnUser()
+        && isValidId(eventId)
+        && isAdminRole();
+    }
+
+    // 4.4. participations/{participationId}
+    match /participations/{participationId} {
+      allow get: if isActvnUser()
+        && isValidId(participationId)
+        && (resource == null || resource.data.studentCode == ownStudentCode() || isAdminRole());
+
+      allow list: if isActvnUser()
+        && (resource.data.studentCode == ownStudentCode() || isAdminRole());
+
+      allow create: if isActvnUser()
+        && isValidId(participationId)
+        && participationId == (request.resource.data.eventId + '_' + request.resource.data.studentCode)
+        && isValidParticipation(request.resource.data)
+        && exists(/databases/$(database)/documents/events/$(request.resource.data.eventId))
+        && (isAdminRole() || isStudentCreateParticipation(request.resource.data));
+
+      allow update: if isActvnUser()
+        && isValidId(participationId)
+        && resource != null
+        && request.resource.data.eventId == resource.data.eventId
+        && request.resource.data.studentCode == resource.data.studentCode
+        && isValidParticipation(request.resource.data)
+        && (
+          (
+            isAdminRole()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'semesterId', 'fullName', 'className', 'note', 'source',
+              'status', 'registeredAt',
+              'checkInPhotoPath', 'checkInPhotoUrl', 'checkInPhotoPublicId', 'checkInAt', 'checkInStatus',
+              'checkOutPhotoPath', 'checkOutPhotoUrl', 'checkOutPhotoPublicId', 'checkOutAt', 'checkOutStatus',
+              'attendanceLevel', 'customMaxPoints', 'earnedPoints',
+              'reviewedBy', 'reviewedAt'
+            ])
+          )
+          || isStudentUpdateParticipation(request.resource.data, resource.data)
+        );
+
+      allow delete: if isActvnUser()
+        && isValidId(participationId)
+        && isAdminRole();
+    }
+
+    // 4.5. appeals/{appealId} (Phúc khảo điểm - chỉ dành cho sinh viên đã đăng ký)
+    match /appeals/{appealId} {
+      allow get: if isActvnUser()
+        && isValidId(appealId)
+        && (resource == null || resource.data.studentCode == ownStudentCode() || isAdminRole());
+
+      allow list: if isActvnUser()
+        && (resource.data.studentCode == ownStudentCode() || isAdminRole());
+
+      allow create: if isActvnUser()
+        && isValidId(appealId)
+        && isValidAppeal(request.resource.data)
+        && isStudentCreateAppeal(appealId, request.resource.data);
+
+      allow update: if isActvnUser()
+        && isValidId(appealId)
+        && resource != null
+        && isAdminRole()
+        && isValidAppeal(request.resource.data)
+        && request.resource.data.status in ['approved', 'rejected']
+        && request.resource.data.reviewedBy == ownStudentCode()
+        && request.resource.data.reviewedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'adminResponse', 'resolvedAttendanceLevel', 'resolvedEarnedPoints',
+          'reviewedBy', 'reviewedAt',
+          'evidencePhotoUrls', 'evidencePhotoPublicIds', 'evidencePhotoPaths'
+        ]);
+
+      allow delete: if isActvnUser()
+        && isValidId(appealId)
+        && isAdminRole();
+    }
+  }
+}

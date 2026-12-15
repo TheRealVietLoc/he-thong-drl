@@ -1,0 +1,61 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Mặc định chặn toàn bộ truy cập công khai trên toàn bộ bucket
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    // Kiểm tra người dùng hợp lệ: bắt buộc thỏa mãn đồng thời 3 điều kiện
+    // request.auth != null, email_verified == true, và đuôi @actvn.edu.vn
+    function isActvnUser() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email != null
+        && request.auth.token.email.matches('.*@actvn\\.edu\\.vn$');
+    }
+
+    // Tách phần trước dấu @ và chuyển thành chữ IN HOA làm ownStudentCode
+    function ownStudentCode() {
+      return request.auth.token.email.split('@')[0].upper();
+    }
+
+    // Kiểm tra studentCode khớp với phần trước @ của email người dùng hiện tại
+    function isOwnStudentCode(studentCode) {
+      return isActvnUser()
+        && studentCode.matches('^[A-Z0-9_-]{2,32}$')
+        && studentCode == ownStudentCode();
+    }
+
+    function isValidEventId(eventId) {
+      return eventId.size() >= 1 && eventId.size() <= 128 && eventId.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCheckInOutFileName(fileName) {
+      return fileName == 'checkin.jpg' || fileName == 'checkout.jpg';
+    }
+
+    // Khóa chặt cấu trúc đường dẫn events/{eventId}/{studentCode}/{fileName}
+    match /events/{eventId}/{studentCode}/{fileName} {
+      // Cho phép người dùng đã xác thực @actvn.edu.vn xem ảnh và Admin xóa ảnh bị từ chối
+      // (Tuyệt đối không gọi firestore.get tới database mặc định để tương thích với firestoreDatabaseId riêng)
+      allow read, delete: if isActvnUser()
+        && isValidEventId(eventId)
+        && isValidCheckInOutFileName(fileName);
+
+      // Cho phép sinh viên đã xác thực @actvn.edu.vn có mã khớp {studentCode} tải lên và ghi đè (create, update):
+      // - Chỉ chấp nhận fileName là checkin.jpg hoặc checkout.jpg
+      // - Chỉ chấp nhận image/jpeg hoặc image/webp, dung lượng < 500 KB
+      allow create, update: if isOwnStudentCode(studentCode)
+        && isValidEventId(eventId)
+        && isValidCheckInOutFileName(fileName)
+        && request.resource != null
+        && request.resource.size < 500 * 1024
+        && (
+          request.resource.contentType == 'image/jpeg'
+          || request.resource.contentType == 'image/webp'
+        );
+    }
+  }
+}

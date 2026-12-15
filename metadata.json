@@ -1,0 +1,6 @@
+{
+  "name": "ACTVN - Quản lý Sự kiện & Điểm rèn luyện",
+  "description": "Hệ thống quản lý sự kiện và điểm rèn luyện sinh viên Học viện Kỹ thuật mật mã (ACTVN).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
