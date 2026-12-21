@@ -989,6 +989,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [currentUser?.role]
   );
 
+  // Quay về từ trang cấp quyền Google Drive (mục Sao lưu dữ liệu) thì mở lại màn hình Quản trị
+  useEffect(() => {
+    if (currentUser?.role !== 'admin') return;
+    if (new URLSearchParams(window.location.search).has('driveBackup')) {
+      setViewModeState('admin');
+    }
+  }, [currentUser?.role]);
+
   const [semesters, setSemesters] = useState<SemesterDoc[]>(() =>
     autostartMode ? INITIAL_DEMO_SEMESTERS : []
   );

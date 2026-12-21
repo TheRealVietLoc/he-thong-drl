@@ -99,6 +99,25 @@ crontab -e      # dán nội dung deploy/crontab.txt (sửa đường dẫn nế
 - Sau khi chạy ổn và đã chuyển dữ liệu: đặt Firestore rules thành chặn toàn bộ (`allow read, write: if false;`)
   để không ai ghi vào database cũ nữa.
 
+## 9. Sao lưu lên Google Drive (trang Admin > Sao lưu dữ liệu)
+
+Làm 1 lần:
+
+1. Vào https://console.cloud.google.com, chọn đúng project Firebase của web.
+2. **APIs & Services > Library**: bật **Google Drive API**.
+3. **APIs & Services > OAuth consent screen** (Google Auth Platform): User type **External**, điền tên app và email.
+   Ở mục **Audience** bấm **Publish app** để chuyển sang *In production*.
+   (Nếu để *Testing*, Google tự thu hồi quyền sau 7 ngày và sao lưu tự động sẽ dừng.
+   Quyền `drive.file` không cần Google duyệt; lúc đăng nhập có thể hiện cảnh báo "app chưa xác minh", bấm *Nâng cao > Tiếp tục*.)
+4. **APIs & Services > Credentials > Create credentials > OAuth client ID**, loại **Web application**.
+   Ở *Authorized redirect URIs* thêm: `https://hethongsukienkma.id.vn/api/admin/backup/drive/callback`
+5. Chép Client ID và Client secret vào `.env` (`GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `PUBLIC_BASE_URL`), rồi `pm2 restart drl` (không cần build lại).
+6. Thêm dòng sao lưu Drive trong `deploy/crontab.txt` vào `crontab -e`.
+7. Vào web bằng tài khoản admin > menu **Sao lưu dữ liệu** > **Kết nối Google Drive**, đăng nhập tài khoản Google muốn lưu.
+
+Sau đó có thể bấm **Sao lưu ngay**, bật **Tự động hằng ngày** (03:00 giờ VN), hoặc **Tải về máy**.
+File nằm trong thư mục *DRL - Sao lưu dữ liệu* trên Drive, giữ `BACKUP_KEEP` bản mới nhất.
+
 ## Cập nhật phiên bản mới
 
 ```bash
@@ -113,6 +132,14 @@ pm2 restart drl
 
 ```bash
 pg_restore --clean --no-owner -d "$DATABASE_URL" backups/drl-YYYYMMDD-HHMM.dump
+```
+
+Từ file `.json.gz` tải trên Google Drive (hoặc nút *Tải về máy*), chép lên VPS rồi:
+
+```bash
+npm run db:restore-backup -- drl-backup-2026-12-21_03h00.json.gz         # xem thử số bản ghi
+npm run db:restore-backup -- drl-backup-2026-12-21_03h00.json.gz --yes   # XÓA dữ liệu hiện tại và nạp lại
+pm2 restart drl
 ```
 
 ## Chạy thử trên máy cá nhân

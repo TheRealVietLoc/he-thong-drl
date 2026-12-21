@@ -6,3 +6,6 @@
 
 # 19:30 UTC = 02:30 giờ Việt Nam: sao lưu PostgreSQL, giữ 14 bản gần nhất
 30 19 * * * /var/www/drl/deploy/backup-db.sh >> /var/www/drl/logs/backup.log 2>&1
+
+# 20:00 UTC = 03:00 giờ Việt Nam: sao lưu lên Google Drive (bật/tắt trong trang Admin > Sao lưu dữ liệu)
+0 20 * * * /var/www/drl/deploy/run-backup-drive.sh >> /var/www/drl/logs/backup-drive.log 2>&1

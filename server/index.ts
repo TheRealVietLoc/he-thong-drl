@@ -1,7 +1,7 @@
 /**
  * Máy chủ production cho VPS:
  *  - /api/db/*  : API dữ liệu PostgreSQL (thay Firestore)
- *  - /api/*     : các API nghiệp vụ (xóa ảnh, xóa sự kiện, nạp tài khoản, cron, đồng hồ)
+ *  - /api/*     : các API nghiệp vụ (xóa ảnh, xóa sự kiện, nạp tài khoản, cron, đồng hồ, sao lưu Drive)
  *  - còn lại    : giao diện React đã build trong dist/
  * Chạy: npm run start (PM2 dùng deploy/ecosystem.config.cjs)
  */
@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { ensureSchema, pool } from './db.js';
 import { createDbRouter } from './routes/dbApi.js';
 import { createAppRouter } from './routes/appApi.js';
+import { createBackupRouter } from './routes/backupApi.js';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const distDir = path.join(rootDir, 'dist');
@@ -26,6 +27,7 @@ app.set('trust proxy', 'loopback');
 app.use('/api', express.json({ limit: '1mb' }));
 app.use('/api/db', createDbRouter());
 app.use('/api', createAppRouter());
+app.use('/api', createBackupRouter());
 app.get('/api/health', async (_req, res) => {
   try {
     await pool.query('SELECT 1');

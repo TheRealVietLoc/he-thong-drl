@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, Eye, FileCheck2, LogOut, Menu, Users, X } from 'lucide-react';
+import { Calendar, DatabaseBackup, Eye, FileCheck2, LogOut, Menu, Users, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { AdminAppealsPage } from './AdminAppealsPage';
+import { AdminBackupPage } from './AdminBackupPage';
 import { AdminSemestersEvents } from './AdminSemestersEvents';
 import { AdminUsersRoles } from './AdminUsersRoles';
 
-type AdminSection = 'events' | 'appeals' | 'users';
+type AdminSection = 'events' | 'appeals' | 'users' | 'backup';
 
 const MIN_SIDEBAR_WIDTH = 240;
 const MAX_SIDEBAR_WIDTH = 420;
@@ -13,7 +14,10 @@ const DEFAULT_SIDEBAR_WIDTH = 288;
 
 export const AdminDashboard: React.FC = () => {
   const { currentUser, appeals, setViewMode, logout } = useApp();
-  const [activeSection, setActiveSection] = useState<AdminSection>('events');
+  const [activeSection, setActiveSection] = useState<AdminSection>(() =>
+    // Quay về từ trang đăng nhập Google Drive thì mở thẳng mục Sao lưu
+    new URLSearchParams(window.location.search).has('driveBackup') ? 'backup' : 'events'
+  );
 
   const pendingAppealsCount = useMemo(
     () => appeals.filter((a) => a.status === 'pending').length,
@@ -47,6 +51,11 @@ export const AdminDashboard: React.FC = () => {
       id: 'users',
       label: 'Sinh viên & Phân quyền',
       icon: <Users className="w-5 h-5 shrink-0" />,
+    },
+    {
+      id: 'backup',
+      label: 'Sao lưu dữ liệu',
+      icon: <DatabaseBackup className="w-5 h-5 shrink-0" />,
     },
   ];
 
@@ -311,6 +320,7 @@ export const AdminDashboard: React.FC = () => {
           {activeSection === 'events' && <AdminSemestersEvents />}
           {activeSection === 'appeals' && <AdminAppealsPage />}
           {activeSection === 'users' && <AdminUsersRoles />}
+          {activeSection === 'backup' && <AdminBackupPage />}
         </main>
       </div>
     </div>

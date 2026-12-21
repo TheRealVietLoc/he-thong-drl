@@ -12,7 +12,8 @@
     "lint": "tsc --noEmit",
     "test": "tsx --test src/utils/*.test.ts",
     "db:migrate-from-firestore": "tsx server/scripts/migrate-from-firestore.ts",
-    "db:set-admin": "tsx server/scripts/set-admin.ts"
+    "db:set-admin": "tsx server/scripts/set-admin.ts",
+    "db:restore-backup": "tsx server/scripts/restore-backup.ts"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
