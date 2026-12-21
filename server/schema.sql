@@ -38,3 +38,11 @@ CREATE INDEX IF NOT EXISTS participations_student_idx ON participations ((data->
 CREATE INDEX IF NOT EXISTS participations_event_idx ON participations ((data->>'eventId'));
 CREATE INDEX IF NOT EXISTS appeals_student_idx ON appeals ((data->>'studentCode'));
 CREATE INDEX IF NOT EXISTS appeals_event_idx ON appeals ((data->>'eventId'));
+
+-- Cấu hình nội bộ của máy chủ (vd. kết nối Google Drive để sao lưu).
+-- KHÔNG nằm trong danh sách collection của /api/db nên trình duyệt không đọc được.
+CREATE TABLE IF NOT EXISTS app_settings (
+  id         text PRIMARY KEY,
+  data       jsonb NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
